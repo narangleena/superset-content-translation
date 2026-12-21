@@ -1,0 +1,11 @@
+[project]
+name = "leena_narang-content_translation"
+version = "0.1.0"
+license = "Apache-2.0"
+
+[tool.apache_superset_extensions.build]
+# Files to include in the extension build/bundle
+include = [
+    "src/leena_narang/content_translation/**/*.py",
+]
+exclude = []
