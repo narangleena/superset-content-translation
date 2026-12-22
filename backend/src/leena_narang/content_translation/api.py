@@ -1,17 +1,26 @@
 from flask import Response, request
 from flask_appbuilder.api import expose, protect, safe
+from superset.daos.chart import ChartDAO
 from superset.daos.dashboard import DashboardDAO
 from superset_core.rest_api.api import RestApi
 from superset_core.rest_api.decorators import api
 
+from .content_types import field_for, source_text_for
 from .service import translate_with_cache
 from .translation_store import extension_scope, get_shared_store
+
+# Each DAO's find_by_id applies Superset's access filters, so a user can only
+# translate text on assets they are allowed to see.
+_DAOS = {
+    "dashboard_title": DashboardDAO,
+    "chart_title": ChartDAO,
+}
 
 
 @api(
     id="content_translation_api",
     name="Content Translation API",
-    description="Translate dashboard titles and cache the results",
+    description="Translate dashboard and chart titles and cache the results",
 )
 class ContentTranslationAPI(RestApi):
     openapi_spec_tag = "Content Translation"
@@ -35,10 +44,10 @@ class ContentTranslationAPI(RestApi):
     @protect()
     @safe
     def translate(self) -> Response:
-        """Translate a dashboard title (cached)
+        """Translate a dashboard or chart title (cached)
         ---
         post:
-          description: Translate a dashboard title to the given locale
+          description: Translate a dashboard or chart title to the given locale
           requestBody:
             required: true
             content:
@@ -48,6 +57,7 @@ class ContentTranslationAPI(RestApi):
                   properties:
                     content_type:
                       type: string
+                      enum: [dashboard_title, chart_title]
                     content_id:
                       type: integer
                     locale:
@@ -58,7 +68,7 @@ class ContentTranslationAPI(RestApi):
             400:
               description: Bad request
             404:
-              description: Dashboard not found or not accessible
+              description: Asset not found or not accessible
             422:
               description: Could not translate safely
         """
@@ -66,19 +76,26 @@ class ContentTranslationAPI(RestApi):
         content_type = body.get("content_type")
         content_id = body.get("content_id")
         locale = body.get("locale", "fr")
-        if content_type != "dashboard_title" or not isinstance(content_id, int):
+        if (
+            field_for(content_type) is None
+            or not isinstance(content_id, int)
+            or isinstance(content_id, bool)
+        ):
             return self.response_400(
-                message="Need content_type='dashboard_title' and integer content_id"
+                message=(
+                    "Need content_type='dashboard_title' or 'chart_title' "
+                    "and an integer content_id"
+                )
             )
 
-        dashboard = DashboardDAO.find_by_id(content_id)  # applies access filters
-        if dashboard is None:
+        asset = _DAOS[content_type].find_by_id(content_id)  # applies access filters
+        if asset is None:
             return self.response_404()
 
-        source = dashboard.dashboard_title or ""
+        source = source_text_for(content_type, asset)
         with extension_scope():
             text, cached = translate_with_cache(
-                get_shared_store(), content_type, dashboard.id, locale, source
+                get_shared_store(), content_type, asset.id, locale, source
             )
 
         if text is None:
@@ -87,7 +104,7 @@ class ContentTranslationAPI(RestApi):
             200,
             result={
                 "content_type": content_type,
-                "content_id": dashboard.id,
+                "content_id": asset.id,
                 "locale": locale,
                 "source": source,
                 "text": text,
