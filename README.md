@@ -1,10 +1,12 @@
 # Content Translation (Apache Superset extension)
 
-Translate the text on your Apache Superset dashboards, such as dashboard titles (chart titles are next), into another language, using the asset translation hook introduced by [SIP-161](https://github.com/apache/superset/issues/32854).
+Translate the text on your Apache Superset dashboards, such as dashboard and chart titles, into another language, using the asset translation hook introduced by [SIP-161](https://github.com/apache/superset/issues/32854).
 
 > Status: early (v0.1.0), built as a learning project and as a reference for the SIP-161 hook. It was developed against Superset `master` at commit `7046dacbab`. Feedback is welcome.
 
-<!-- TODO: add French screenshot here (incognito, hard refresh, cache disabled) -->
+![Video Game Sales dashboard in French](docs/video-game-sales-fr.png)
+
+*The dashboard title and chart panel titles in French. The three panels at the top keep a custom title typed on the dashboard, which Superset shows as typed (see Limitations).*
 
 ## What it does
 
@@ -14,10 +16,10 @@ Superset's SIP-161 lets you plug a function into `TRANSLATION_BATCH_HOOK` that r
 - **A translation engine** (`engine.py`) that uses [Argos Translate](https://github.com/argosopentech/argos-translate) (offline, open source) for English to French. Acronyms and Jinja placeholders are protected before translating and restored afterwards. If the engine drops a placeholder, the translation is rejected rather than saved.
 - **A REST endpoint** (`api.py`) at `/api/v1/content_translation_api/translate` that translates a dashboard title and stores the result. It applies Superset's normal access checks, so a user can only translate dashboards they can see.
 - **A translation cache** (`translation_store.py`) kept in Superset's shared extension storage. Entries are stored per asset (so a changed English title is detected and re-translated) and also by exact English text, which is what the hook looks up.
-- **A small UI panel** (`frontend/src/TranslationPanel.tsx`) that lists dashboards and translates their titles to French one at a time or all at once, showing whether each result came from the cache.
+- **A small UI panel** (`frontend/src/TranslationPanel.tsx`) in a SQL Lab tab. It lists dashboards and charts and translates their titles to French one at a time or all at once, showing whether each result came from the cache.
 - **Tests** under `backend/tests` (hook, engine, protection of placeholders, store, service).
 
-Because the hook matches on exact English text, any text that Superset sends through the hook (chart titles, for example) is translated as soon as a matching entry exists in the cache. Authoring those entries for chart titles is not in the panel yet (see Limitations).
+Because the hook matches on exact English text, any text that Superset sends through the hook is translated as soon as a matching entry exists in the cache.
 
 ## Requirements
 
@@ -74,6 +76,8 @@ Then run `superset db upgrade` and `superset init`, restart Superset, and check 
    ```
    POST /api/v1/content_translation_api/translate
    {"content_type": "dashboard_title", "content_id": 9, "locale": "fr"}
+   # or, for a chart:
+   {"content_type": "chart_title", "content_id": 41, "locale": "fr"}
    ```
 
 2. Switch the interface language to French. The dashboard title now comes from the translation cache.
@@ -87,7 +91,9 @@ pytest
 
 ## Limitations (known, and on the roadmap)
 
-- **Only dashboard titles can be authored** through the panel and the endpoint today. Chart titles will be translated by the hook once a cache entry exists, but there is no way to create those entries yet. Adding it is the next change.
+- **Panel titles overridden on a dashboard are not translated.** If a chart's title was changed on a dashboard, Superset treats it as that dashboard's own text and shows it as typed (core only localizes a title equal to the chart name). To translate such a panel, remove the override so it shows the chart name.
+- **Dashboard tab names and Markdown text boxes are not translated.**
+- **Machine translation quality varies.** Short titles can come out literally wrong (for example "Sunburst"), so review the French before showing it to users.
 - **French only** for now (`SUPPORTED_LOCALES = {"fr"}` in `engine.py`).
 - **Table column headers, metric labels and axis labels are not translated.** The SIP-161 hook does not cover them yet. I proposed this upstream in [Discussion #47398](https://github.com/apache/superset/discussions/47398), and the maintainers agreed on a design.
 - **Cache entries match on exact text.** If a title is edited, it needs translating again.
